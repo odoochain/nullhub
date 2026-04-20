@@ -1,6 +1,8 @@
 const std = @import("std");
 const helpers = @import("helpers.zig");
 
+const query = @import("query.zig");
+
 pub const ParamSpec = struct {
     name: []const u8,
     location: []const u8,
@@ -1340,10 +1342,9 @@ pub fn allRoutes() []const RouteSpec {
 }
 
 pub fn isRoutesPath(target: []const u8) bool {
-    return std.mem.eql(u8, target, "/api/meta/routes") or
-        std.mem.startsWith(u8, target, "/api/meta/routes?") or
-        std.mem.eql(u8, target, "/api/spec") or
-        std.mem.startsWith(u8, target, "/api/spec?");
+    const clean = query.stripTarget(target);
+    return std.mem.eql(u8, clean, "/api/meta/routes") or
+        std.mem.eql(u8, clean, "/api/spec");
 }
 
 pub fn jsonAlloc(allocator: std.mem.Allocator) ![]u8 {

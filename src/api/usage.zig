@@ -5,8 +5,38 @@ const paths_mod = @import("../core/paths.zig");
 const helpers = @import("helpers.zig");
 const instances_api = @import("instances.zig");
 
+const query = @import("query.zig");
+
 const ApiResponse = helpers.ApiResponse;
 const appendEscaped = helpers.appendEscaped;
+
+pub const UsageWindow = enum {
+    last_24h,
+    last_7d,
+    last_30d,
+    all,
+};
+
+pub fn parseUsageWindow(target: []const u8) UsageWindow {
+    const val = query.valueRaw(target, "window") orelse return .all;
+    if (std.mem.eql(u8, val, "24h")) return .last_24h;
+    if (std.mem.eql(u8, val, "7d")) return .last_7d;
+    if (std.mem.eql(u8, val, "30d")) return .last_30d;
+    return .all;
+}
+
+pub fn usageWindowMinTs(window: UsageWindow, now_ts: i64) i64 {
+    return switch (window) {
+        .last_24h => now_ts - 24 * 3600,
+        .last_7d => now_ts - 7 * 24 * 3600,
+        .last_30d => now_ts - 30 * 24 * 3600,
+        .all => 0,
+    };
+}
+
+pub fn isShortUsageWindow(window: UsageWindow) bool {
+    return window == .last_24h;
+}
 
 const ModelAgg = struct {
     provider: []const u8,
@@ -38,9 +68,9 @@ const TimeseriesBucket = struct {
 /// Aggregates token usage across all instances.
 pub fn handleGlobalUsage(allocator: std.mem.Allocator, s: *state_mod.State, paths: paths_mod.Paths, target: []const u8) ApiResponse {
     const now_ts = std_compat.time.timestamp();
-    const window = instances_api.parseUsageWindow(target);
-    const min_ts = instances_api.usageWindowMinTs(window, now_ts);
-    const use_hourly = instances_api.isShortUsageWindow(window);
+    const window = parseUsageWindow(target);
+    const min_ts = usageWindowMinTs(window, now_ts);
+    const use_hourly = isShortUsageWindow(window);
 
     // ── Accumulators ────────────────────────────────────────────────────
     var model_map: std.StringHashMapUnmanaged(ModelAgg) = .{};
@@ -134,9 +164,7 @@ pub fn handleGlobalUsage(allocator: std.mem.Allocator, s: *state_mod.State, path
 
             const source = if (use_hourly) snapshot.hourly else snapshot.daily;
             for (source) |record| {
-                if (min_ts) |cutoff| {
-                    if (record.last_used < cutoff) continue;
-                }
+                if (min_ts > 0 and record.last_used < min_ts) continue;
 
                 const provider = if (record.provider.len > 0) record.provider else "unknown";
                 const model = if (record.model.len > 0) record.model else "unknown";
@@ -159,7 +187,13 @@ pub fn handleGlobalUsage(allocator: std.mem.Allocator, s: *state_mod.State, path
     }
 
     // ── Serialize JSON ──────────────────────────────────────────────────
-    return serializeResponse(allocator, window, now_ts, grand_prompt, grand_completion, grand_total, grand_requests, &model_map, &inst_map, &ts_map);
+    const window_str = switch (window) {
+        .last_24h => "24h",
+        .last_7d => "7d",
+        .last_30d => "30d",
+        .all => "all",
+    };
+    return serializeResponse(allocator, window_str, now_ts, grand_prompt, grand_completion, grand_total, grand_requests, &model_map, &inst_map, &ts_map);
 }
 
 fn accumulateModel(

@@ -40,6 +40,8 @@ pub fn valueAlloc(allocator: std.mem.Allocator, target: []const u8, key: []const
 
 pub fn boolValue(target: []const u8, key: []const u8) bool {
     const raw = valueRaw(target, key) orelse return false;
+    // Empty value (e.g. ?reveal) is also true
+    if (raw.len == 0) return true;
     return std.mem.eql(u8, raw, "1") or
         std.ascii.eqlIgnoreCase(raw, "true") or
         std.ascii.eqlIgnoreCase(raw, "yes");

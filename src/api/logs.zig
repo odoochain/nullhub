@@ -9,7 +9,7 @@ const ApiResponse = helpers.ApiResponse;
 const appendEscaped = helpers.appendEscaped;
 
 const SUPERVISOR_PREFIX = "[nullhub/supervisor]";
-const MAX_LOG_BYTES = 16 * 1024 * 1024;
+const MAX_LOG_BYTES = 10 * 1024 * 1024; // 10MB
 
 pub const LogSource = enum {
     instance,
@@ -24,11 +24,9 @@ pub fn parseLines(target: []const u8) usize {
     return query.usizeValue(target, "lines", 100);
 }
 
-pub fn parseSource(target: []const u8) LogSource {
+pub fn parseLogSource(target: []const u8) LogSource {
     const val = query.valueRaw(target, "source") orelse return .instance;
-    if (std.mem.eql(u8, val, "nullhub") or std.mem.eql(u8, val, "supervisor")) {
-        return .nullhub;
-    }
+    if (std.mem.eql(u8, val, "nullhub")) return .nullhub;
     return .instance;
 }
 
@@ -42,7 +40,7 @@ pub fn stripQuery(target: []const u8) []const u8 {
 pub const ParsedLogsPath = struct {
     component: []const u8,
     name: []const u8,
-    is_stream: bool,
+    is_stream: bool = false,
 };
 
 /// Parse /api/instances/{c}/{n}/logs or /api/instances/{c}/{n}/logs/stream.
@@ -399,13 +397,12 @@ test "parseLines: invalid value defaults to 100" {
     try std.testing.expectEqual(@as(usize, 100), parseLines("/api/instances/x/y/logs?lines=abc"));
 }
 
-test "parseSource defaults to instance" {
-    try std.testing.expectEqual(LogSource.instance, parseSource("/api/instances/x/y/logs"));
+test "parseLogSource defaults to instance" {
+    try std.testing.expectEqual(LogSource.instance, parseLogSource("/api/instances/x/y/logs"));
 }
 
-test "parseSource reads nullhub source" {
-    try std.testing.expectEqual(LogSource.nullhub, parseSource("/api/instances/x/y/logs?source=nullhub"));
-    try std.testing.expectEqual(LogSource.nullhub, parseSource("/api/instances/x/y/logs?source=supervisor"));
+test "parseLogSource reads nullhub source" {
+    try std.testing.expectEqual(LogSource.nullhub, parseLogSource("/api/instances/x/y/logs?source=nullhub"));
 }
 
 test "handleGet returns empty lines when no log file" {

@@ -13,7 +13,7 @@ const managed_skills = @import("../managed_skills.zig");
 const manifest_mod = @import("../core/manifest.zig");
 const managed_cli = @import("managed_cli.zig");
 const nullclaw_web_channel = @import("../core/nullclaw_web_channel.zig");
-const query_api = @import("query.zig");
+const query = @import("query.zig");
 
 const ApiResponse = helpers.ApiResponse;
 const appendEscaped = helpers.appendEscaped;
@@ -744,19 +744,12 @@ const ParsedChannelsPath = struct {
     channel_type: ?[]const u8,
 };
 
-fn stripQuery(target: []const u8) []const u8 {
-    if (std.mem.indexOfScalar(u8, target, '?')) |qmark| {
-        return target[0..qmark];
-    }
-    return target;
-}
-
 /// Parse `/api/instances/{component}/{name}` or
 /// `/api/instances/{component}/{name}/{action}` from a request target.
 /// Returns `null` if the path does not match the expected prefix or has
 /// too few / too many segments.
 pub fn parsePath(target: []const u8) ?ParsedPath {
-    const clean = stripQuery(target);
+    const clean = query.stripTarget(target);
     const prefix = "/api/instances/";
     if (!std.mem.startsWith(u8, clean, prefix)) return null;
 
@@ -780,7 +773,7 @@ pub fn parsePath(target: []const u8) ?ParsedPath {
 }
 
 fn parseChannelsPath(target: []const u8) ?ParsedChannelsPath {
-    const clean = stripQuery(target);
+    const clean = query.stripTarget(target);
     const prefix = "/api/instances/";
     if (!std.mem.startsWith(u8, clean, prefix)) return null;
 
@@ -1194,7 +1187,7 @@ pub fn rebuildUsageCacheSnapshot(
 }
 
 pub fn parseUsageWindow(target: []const u8) []const u8 {
-    const value = query_api.valueRaw(target, "window") orelse return "24h";
+    const value = query.valueRaw(target, "window") orelse return "24h";
     if (std.mem.eql(u8, value, "24h")) return "24h";
     if (std.mem.eql(u8, value, "7d")) return "7d";
     if (std.mem.eql(u8, value, "30d")) return "30d";
@@ -1251,7 +1244,7 @@ const LoadedCronStore = struct {
 };
 
 fn parseCronPath(target: []const u8) ?ParsedCronPath {
-    const clean = stripQuery(target);
+    const clean = query.stripTarget(target);
     const prefix = "/api/instances/";
     if (!std.mem.startsWith(u8, clean, prefix)) return null;
 
@@ -1465,7 +1458,7 @@ fn handleCronRuns(
     if (!managed_cli.supports(component)) return instanceCronUnsupported();
     _ = s.getInstance(component, name) orelse return notFound();
 
-    const limit = query_api.usizeValue(target, "limit", 10);
+    const limit = query.usizeValue(target, "limit", 10);
     var limit_buf: [32]u8 = undefined;
     const limit_str = std.fmt.bufPrint(&limit_buf, "{d}", .{limit}) catch return helpers.serverError();
 
@@ -2310,11 +2303,11 @@ pub fn handleUsage(allocator: std.mem.Allocator, s: *state_mod.State, paths: pat
 /// GET /api/instances/{component}/{name}/history?limit=N&offset=N
 /// GET /api/instances/{component}/{name}/history?session_id=...&limit=N&offset=N
 pub fn handleHistory(allocator: std.mem.Allocator, s: *state_mod.State, paths: paths_mod.Paths, component: []const u8, name: []const u8, target: []const u8) ApiResponse {
-    const session_id = query_api.valueAlloc(allocator, target, "session_id") catch return helpers.serverError();
+    const session_id = query.valueAlloc(allocator, target, "session_id") catch return helpers.serverError();
     defer if (session_id) |value| allocator.free(value);
 
-    const limit = query_api.usizeValue(target, "limit", if (session_id != null) 100 else 50);
-    const offset = query_api.usizeValue(target, "offset", 0);
+    const limit = query.usizeValue(target, "limit", if (session_id != null) 100 else 50);
+    const offset = query.usizeValue(target, "offset", 0);
 
     var limit_buf: [32]u8 = undefined;
     var offset_buf: [32]u8 = undefined;
@@ -2374,22 +2367,22 @@ pub fn handleOnboarding(
 /// GET /api/instances/{component}/{name}/memory?query=...&limit=N
 /// GET /api/instances/{component}/{name}/memory?category=...&limit=N&offset=N&include_internal=1
 pub fn handleMemory(allocator: std.mem.Allocator, s: *state_mod.State, paths: paths_mod.Paths, component: []const u8, name: []const u8, target: []const u8) ApiResponse {
-    const key = query_api.valueAlloc(allocator, target, "key") catch return helpers.serverError();
+    const key = query.valueAlloc(allocator, target, "key") catch return helpers.serverError();
     defer if (key) |value| allocator.free(value);
-    const search_query_q = query_api.valueAlloc(allocator, target, "q") catch return helpers.serverError();
+    const search_query_q = query.valueAlloc(allocator, target, "q") catch return helpers.serverError();
     defer if (search_query_q) |value| allocator.free(value);
-    const search_query = query_api.valueAlloc(allocator, target, "query") catch return helpers.serverError();
+    const search_query = query.valueAlloc(allocator, target, "query") catch return helpers.serverError();
     defer if (search_query) |value| allocator.free(value);
-    const category = query_api.valueAlloc(allocator, target, "category") catch return helpers.serverError();
+    const category = query.valueAlloc(allocator, target, "category") catch return helpers.serverError();
     defer if (category) |value| allocator.free(value);
-    const session_id = query_api.valueAlloc(allocator, target, "session_id") catch return helpers.serverError();
+    const session_id = query.valueAlloc(allocator, target, "session_id") catch return helpers.serverError();
     defer if (session_id) |value| allocator.free(value);
     const effective_query = if (search_query_q) |value| value else search_query;
-    const include_internal = query_api.boolValue(target, "include_internal");
+    const include_internal = query.boolValue(target, "include_internal");
 
     const default_limit: usize = if (effective_query != null) 6 else 20;
-    const limit = query_api.usizeValue(target, "limit", default_limit);
-    const offset = query_api.usizeValue(target, "offset", 0);
+    const limit = query.usizeValue(target, "limit", default_limit);
+    const offset = query.usizeValue(target, "offset", 0);
 
     var limit_buf: [32]u8 = undefined;
     const limit_str = std.fmt.bufPrint(&limit_buf, "{d}", .{limit}) catch return helpers.serverError();
@@ -2400,7 +2393,7 @@ pub fn handleMemory(allocator: std.mem.Allocator, s: *state_mod.State, paths: pa
     defer args.deinit(allocator);
 
     args.append(allocator, "memory") catch return helpers.serverError();
-    if (query_api.boolValue(target, "stats")) {
+    if (query.boolValue(target, "stats")) {
         args.append(allocator, "stats") catch return helpers.serverError();
         args.append(allocator, "--json") catch return helpers.serverError();
         return managed_cli.runJson(allocator, s, paths, component, name, args.items);
@@ -2485,9 +2478,9 @@ fn handleMemoryWrite(
     }) catch return badRequest("{\"error\":\"invalid JSON body\"}");
     defer parsed.deinit();
 
-    const key_query = query_api.valueAlloc(allocator, target, "key") catch return helpers.serverError();
+    const key_query = query.valueAlloc(allocator, target, "key") catch return helpers.serverError();
     defer if (key_query) |value| allocator.free(value);
-    const session_query = query_api.valueAlloc(allocator, target, "session_id") catch return helpers.serverError();
+    const session_query = query.valueAlloc(allocator, target, "session_id") catch return helpers.serverError();
     defer if (session_query) |value| allocator.free(value);
 
     const key = if (key_query) |value| if (value.len > 0) value else null else if (parsed.value.key) |value| if (value.len > 0) value else null else null;
@@ -2559,7 +2552,7 @@ fn handleCapabilities(allocator: std.mem.Allocator, s: *state_mod.State, paths: 
 
 fn handleMcp(allocator: std.mem.Allocator, s: *state_mod.State, paths: paths_mod.Paths, component: []const u8, name: []const u8, target: []const u8) ApiResponse {
     if (!managed_cli.supports(component)) return badRequest("{\"error\":\"mcp inspection is only supported for nullclaw instances\"}");
-    const server_name = query_api.valueAlloc(allocator, target, "name") catch return helpers.serverError();
+    const server_name = query.valueAlloc(allocator, target, "name") catch return helpers.serverError();
     defer if (server_name) |value| allocator.free(value);
 
     var args: std.ArrayListUnmanaged([]const u8) = .empty;
@@ -2601,7 +2594,7 @@ fn handleModelsAction(
         };
     }
 
-    const model_name = query_api.valueAlloc(allocator, target, "name") catch return helpers.serverError();
+    const model_name = query.valueAlloc(allocator, target, "name") catch return helpers.serverError();
     defer if (model_name) |value| allocator.free(value);
     if (model_name) |value| {
         if (value.len == 0) return badRequest("{\"error\":\"name is required\"}");
@@ -2685,7 +2678,7 @@ fn handleAgentSessions(
     target: []const u8,
 ) ApiResponse {
     if (!managed_cli.supports(component)) return badRequest("{\"error\":\"agent sessions are only supported for nullclaw instances\"}");
-    const session_id = query_api.valueAlloc(allocator, target, "session_id") catch return helpers.serverError();
+    const session_id = query.valueAlloc(allocator, target, "session_id") catch return helpers.serverError();
     defer if (session_id) |value| allocator.free(value);
 
     var args: std.ArrayListUnmanaged([]const u8) = .empty;
@@ -3002,7 +2995,7 @@ fn handleSkillsRemove(
     if (!std.mem.eql(u8, component, "nullclaw")) {
         return badRequest("{\"error\":\"skill removal is only supported for nullclaw instances\"}");
     }
-    const skill_name = query_api.valueAlloc(allocator, target, "name") catch return helpers.serverError();
+    const skill_name = query.valueAlloc(allocator, target, "name") catch return helpers.serverError();
     defer if (skill_name) |value| allocator.free(value);
     if (skill_name == null or skill_name.?.len == 0) {
         return badRequest("{\"error\":\"name is required\"}");
@@ -3043,8 +3036,8 @@ fn handleSkillsRemove(
 /// GET /api/instances/{component}/{name}/skills?catalog=1
 pub fn handleSkills(allocator: std.mem.Allocator, s: *state_mod.State, paths: paths_mod.Paths, component: []const u8, name: []const u8, target: []const u8) ApiResponse {
     _ = s.getInstance(component, name) orelse return notFound();
-    if (query_api.boolValue(target, "catalog")) return handleSkillsCatalog(allocator, component);
-    const skill_name = query_api.valueAlloc(allocator, target, "name") catch return helpers.serverError();
+    if (query.boolValue(target, "catalog")) return handleSkillsCatalog(allocator, component);
+    const skill_name = query.valueAlloc(allocator, target, "name") catch return helpers.serverError();
     defer if (skill_name) |value| allocator.free(value);
 
     var args: std.ArrayListUnmanaged([]const u8) = .empty;
@@ -3632,7 +3625,8 @@ fn ensureTrackerWorkflowFile(
 // ─── Top-level dispatcher ────────────────────────────────────────────────────
 
 pub fn isIntegrationPath(target: []const u8) bool {
-    const parsed = parsePath(target) orelse return false;
+    const clean = query.stripTarget(target);
+    const parsed = parsePath(clean) orelse return false;
     return parsed.action != null and std.mem.eql(u8, parsed.action.?, "integration");
 }
 
@@ -3650,7 +3644,7 @@ pub fn dispatch(
     body: []const u8,
 ) ?ApiResponse {
     // Exact match for the collection endpoint.
-    if (std.mem.eql(u8, stripQuery(target), "/api/instances")) {
+    if (std.mem.eql(u8, query.stripTarget(target), "/api/instances")) {
         if (std.mem.eql(u8, method, "GET")) return handleList(allocator, s, manager);
         return methodNotAllowed();
     }
@@ -4046,7 +4040,7 @@ test "parseUsageWindow accepts supported values" {
 
 test "query value decoding handles percent-encoded and plus-separated values" {
     const allocator = std.testing.allocator;
-    const value = (try query_api.valueAlloc(allocator, "/api/instances/nullclaw/default/memory?query=hello+world%2Fskills", "query")).?;
+    const value = (try query.valueAlloc(allocator, "/api/instances/nullclaw/default/memory?query=hello+world%2Fskills", "query")).?;
     defer allocator.free(value);
     try std.testing.expectEqualStrings("hello world/skills", value);
 }

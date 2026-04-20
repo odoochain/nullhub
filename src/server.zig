@@ -11,6 +11,7 @@ const meta_api = @import("api/meta.zig");
 const status_api = @import("api/status.zig");
 const settings_api = @import("api/settings.zig");
 const updates_api = @import("api/updates.zig");
+const query_api = @import("api/query.zig");
 const access = @import("access.zig");
 const mdns_mod = @import("mdns.zig");
 const state_mod = @import("core/state.zig");
@@ -46,6 +47,11 @@ pub const Server = struct {
     manager: *manager_mod.Manager,
     mutex: *std_compat.sync.Mutex,
     start_time: i64,
+
+    const ThreadContext = struct {
+        server: *Server,
+        conn: std_compat.net.Server.Connection,
+    };
 
     pub fn init(allocator: std.mem.Allocator, host: []const u8, port: u16, manager: *manager_mod.Manager, mutex: *std_compat.sync.Mutex) !Server {
         var paths = try paths_mod.Paths.init(allocator, null);
@@ -407,18 +413,33 @@ pub const Server = struct {
 
         while (true) {
             const conn = listener.accept() catch |err| {
-                std.debug.print("accept error: {}\n", .{err});
+                std.debug.print("accept error: {s}\n", .{@errorName(err)});
                 continue;
             };
-            defer conn.stream.close();
 
-            var arena = std.heap.ArenaAllocator.init(self.allocator);
-            defer arena.deinit();
-
-            self.handleConnection(conn, arena.allocator()) catch |err| {
-                std.debug.print("request error: {}\n", .{err});
+            const ctx = self.allocator.create(ThreadContext) catch {
+                conn.stream.close();
+                continue;
             };
+            ctx.* = .{ .server = self, .conn = conn };
+
+            const t = std.Thread.spawn(.{}, handleConnectionThread, .{ctx}) catch {
+                self.allocator.destroy(ctx);
+                conn.stream.close();
+                continue;
+            };
+            t.detach();
         }
+    }
+
+    fn handleConnectionThread(ctx: *ThreadContext) void {
+        defer ctx.server.allocator.destroy(ctx);
+        defer ctx.conn.stream.close();
+
+        var arena = std.heap.ArenaAllocator.init(ctx.server.allocator);
+        defer arena.deinit();
+
+        ctx.server.handleConnection(ctx.conn, arena.allocator()) catch {};
     }
 
     fn handleConnection(self: *Server, conn: std_compat.net.Server.Connection, alloc: std.mem.Allocator) !void {
@@ -554,7 +575,7 @@ pub const Server = struct {
                     .body = "{\"status\":\"ok\"}",
                 };
             }
-            if (std.mem.eql(u8, target, "/api/status")) {
+            if (std.mem.eql(u8, target, "/api/status") or std.mem.startsWith(u8, target, "/api/status?")) {
                 const now = std_compat.time.timestamp();
                 const uptime: u64 = @intCast(@max(0, now - self.start_time));
                 const resp = status_api.handleStatus(allocator, self.state, self.manager, uptime, self.host, self.port, self.currentAccessOptions());
@@ -564,7 +585,7 @@ pub const Server = struct {
                 const resp = meta_api.handleRoutes(allocator);
                 return .{ .status = resp.status, .content_type = resp.content_type, .body = resp.body };
             }
-            if (std.mem.eql(u8, target, "/api/components")) {
+            if (std.mem.eql(u8, target, "/api/components") or std.mem.startsWith(u8, target, "/api/components?")) {
                 if (components_api.handleList(allocator, self.state)) |json| {
                     return .{
                         .status = "200 OK",
@@ -597,24 +618,24 @@ pub const Server = struct {
                     .body = "{\"error\":\"manifest not found\"}",
                 };
             }
-            if (std.mem.eql(u8, target, "/api/free-port")) {
+            if (std.mem.eql(u8, target, "/api/free-port") or std.mem.startsWith(u8, target, "/api/free-port?")) {
                 if (wizard_api.handleFreePort(allocator)) |json| {
                     return jsonResponse(json);
                 } else |_| {
                     return jsonResponse("{\"port\":3000}");
                 }
             }
-            if (std.mem.eql(u8, target, "/api/updates")) {
+            if (std.mem.eql(u8, target, "/api/updates") or std.mem.startsWith(u8, target, "/api/updates?")) {
                 const ur = updates_api.handleCheckUpdates(allocator, self.state);
                 return .{ .status = ur.status, .content_type = ur.content_type, .body = ur.body };
             }
-            if (std.mem.eql(u8, target, "/api/ui-modules")) {
+            if (std.mem.eql(u8, target, "/api/ui-modules") or std.mem.startsWith(u8, target, "/api/ui-modules?")) {
                 return self.handleUiModules(allocator);
             }
-            if (std.mem.eql(u8, target, "/api/ui-modules/available")) {
+            if (std.mem.eql(u8, target, "/api/ui-modules/available") or std.mem.startsWith(u8, target, "/api/ui-modules/available?")) {
                 return self.handleAvailableUiModules(allocator);
             }
-            if (std.mem.eql(u8, target, "/api/report/meta")) {
+            if (std.mem.eql(u8, target, "/api/report/meta") or std.mem.startsWith(u8, target, "/api/report/meta?")) {
                 const resp = report_api.handleMeta(allocator);
                 return .{ .status = resp.status, .content_type = resp.content_type, .body = resp.body };
             }
@@ -652,11 +673,11 @@ pub const Server = struct {
                     };
                 }
             }
-            if (std.mem.eql(u8, target, "/api/report")) {
+            if (std.mem.eql(u8, target, "/api/report") or std.mem.startsWith(u8, target, "/api/report?")) {
                 const resp = report_api.handleSubmit(allocator, body);
                 return .{ .status = resp.status, .content_type = resp.content_type, .body = resp.body };
             }
-            if (std.mem.eql(u8, target, "/api/report/preview")) {
+            if (std.mem.eql(u8, target, "/api/report/preview") or std.mem.startsWith(u8, target, "/api/report/preview?")) {
                 const resp = report_api.handlePreview(allocator, body);
                 return .{ .status = resp.status, .content_type = resp.content_type, .body = resp.body };
             }
@@ -676,7 +697,7 @@ pub const Server = struct {
         }
 
         // Settings API
-        if (std.mem.eql(u8, target, "/api/settings")) {
+        if (std.mem.eql(u8, target, "/api/settings") or std.mem.startsWith(u8, target, "/api/settings?")) {
             if (std.mem.eql(u8, method, "GET")) {
                 if (settings_api.handleGetSettings(allocator, self.host, self.port, self.currentAccessOptions())) |json| {
                     return jsonResponse(json);
@@ -707,7 +728,7 @@ pub const Server = struct {
         }
 
         // Service API
-        if (std.mem.eql(u8, target, "/api/service/install")) {
+        if (std.mem.eql(u8, target, "/api/service/install") or std.mem.startsWith(u8, target, "/api/service/install?")) {
             if (std.mem.eql(u8, method, "POST")) {
                 if (settings_api.handleServiceInstall(allocator)) |json| {
                     return jsonResponse(json);
@@ -725,7 +746,7 @@ pub const Server = struct {
                 .body = "{\"error\":\"method not allowed\"}",
             };
         }
-        if (std.mem.eql(u8, target, "/api/service/uninstall")) {
+        if (std.mem.eql(u8, target, "/api/service/uninstall") or std.mem.startsWith(u8, target, "/api/service/uninstall?")) {
             if (std.mem.eql(u8, method, "POST")) {
                 if (settings_api.handleServiceUninstall(allocator)) |json| {
                     return jsonResponse(json);
@@ -743,7 +764,7 @@ pub const Server = struct {
                 .body = "{\"error\":\"method not allowed\"}",
             };
         }
-        if (std.mem.eql(u8, target, "/api/service/status")) {
+        if (std.mem.eql(u8, target, "/api/service/status") or std.mem.startsWith(u8, target, "/api/service/status?")) {
             if (std.mem.eql(u8, method, "GET")) {
                 if (settings_api.handleServiceStatus(allocator)) |json| {
                     return jsonResponse(json);
@@ -900,7 +921,8 @@ pub const Server = struct {
 
         // Providers API — /api/providers[/{id}[/validate]]
         if (providers_api.isProvidersPath(target)) {
-            if (std.mem.eql(u8, target, "/api/providers") or std.mem.startsWith(u8, target, "/api/providers?")) {
+            const clean_target = query_api.stripTarget(target);
+            if (std.mem.eql(u8, clean_target, "/api/providers")) {
                 if (std.mem.eql(u8, method, "GET")) {
                     const reveal = providers_api.hasRevealParam(target);
                     if (providers_api.handleList(allocator, self.state, reveal)) |json| {
@@ -958,7 +980,8 @@ pub const Server = struct {
 
         // Channels API — /api/channels[/{id}[/validate]]
         if (channels_api.isChannelsPath(target)) {
-            if (std.mem.eql(u8, target, "/api/channels") or std.mem.startsWith(u8, target, "/api/channels?")) {
+            const clean_target = query_api.stripTarget(target);
+            if (std.mem.eql(u8, clean_target, "/api/channels")) {
                 if (std.mem.eql(u8, method, "GET")) {
                     const reveal = channels_api.hasRevealParam(target);
                     if (channels_api.handleList(allocator, self.state, reveal)) |json| {
@@ -1040,7 +1063,7 @@ pub const Server = struct {
         if (logs_api.isLogsPath(target)) {
             if (logs_api.parseLogsPath(target)) |parsed| {
                 if (std.mem.eql(u8, method, "DELETE")) {
-                    const source = logs_api.parseSource(target);
+                    const source = logs_api.parseLogSource(target);
                     const resp = logs_api.handleDelete(allocator, self.paths, parsed.component, parsed.name, source);
                     return .{ .status = resp.status, .content_type = resp.content_type, .body = resp.body };
                 }
@@ -1053,12 +1076,12 @@ pub const Server = struct {
                 }
                 if (parsed.is_stream) {
                     const max_lines = logs_api.parseLines(target);
-                    const source = logs_api.parseSource(target);
+                    const source = logs_api.parseLogSource(target);
                     const resp = logs_api.handleStream(allocator, self.paths, parsed.component, parsed.name, max_lines, source);
                     return .{ .status = resp.status, .content_type = resp.content_type, .body = resp.body };
                 }
                 const max_lines = logs_api.parseLines(target);
-                const source = logs_api.parseSource(target);
+                const source = logs_api.parseLogSource(target);
                 const resp = logs_api.handleGet(allocator, self.paths, parsed.component, parsed.name, max_lines, source);
                 return .{ .status = resp.status, .content_type = resp.content_type, .body = resp.body };
             }

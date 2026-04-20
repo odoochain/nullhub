@@ -6,6 +6,7 @@ const helpers = @import("helpers.zig");
 const wizard_api = @import("wizard.zig");
 const providers_api = @import("providers.zig");
 const component_cli = @import("../core/component_cli.zig");
+const query = @import("query.zig");
 
 const appendEscaped = helpers.appendEscaped;
 
@@ -13,16 +14,17 @@ const appendEscaped = helpers.appendEscaped;
 
 /// Check if path matches /api/channels or /api/channels/...
 pub fn isChannelsPath(target: []const u8) bool {
-    return std.mem.eql(u8, target, "/api/channels") or
-        std.mem.startsWith(u8, target, "/api/channels?") or
-        std.mem.startsWith(u8, target, "/api/channels/");
+    const clean = query.stripTarget(target);
+    return std.mem.eql(u8, clean, "/api/channels") or
+        std.mem.startsWith(u8, clean, "/api/channels/");
 }
 
 /// Extract channel ID from /api/channels/{id} or /api/channels/{id}/validate
 pub fn extractChannelId(target: []const u8) ?u32 {
+    const clean = query.stripTarget(target);
     const prefix = "/api/channels/";
-    if (!std.mem.startsWith(u8, target, prefix)) return null;
-    const rest = target[prefix.len..];
+    if (!std.mem.startsWith(u8, clean, prefix)) return null;
+    const rest = clean[prefix.len..];
     // Get the segment before any slash
     const segment = if (std.mem.indexOfScalar(u8, rest, '/')) |slash_pos|
         rest[0..slash_pos]
@@ -33,14 +35,14 @@ pub fn extractChannelId(target: []const u8) ?u32 {
 
 /// Check if path matches /api/channels/{id}/validate
 pub fn isValidatePath(target: []const u8) bool {
-    return std.mem.startsWith(u8, target, "/api/channels/") and
-        std.mem.endsWith(u8, target, "/validate");
+    const clean = query.stripTarget(target);
+    return std.mem.startsWith(u8, clean, "/api/channels/") and
+        std.mem.endsWith(u8, clean, "/validate");
 }
 
 /// Check if ?reveal=true is in the query string
 pub fn hasRevealParam(target: []const u8) bool {
-    const query_start = std.mem.indexOfScalar(u8, target, '?') orelse return false;
-    return std.mem.indexOf(u8, target[query_start..], "reveal=true") != null;
+    return query.boolValue(target, "reveal");
 }
 
 // ─── Secret Masking ──────────────────────────────────────────────────────────

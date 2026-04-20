@@ -1,0 +1,17 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(zig build *)",
+      "Bash(echo \"Exit code: $?\")",
+      "Bash(./zig-out/bin/nullhub.exe version *)",
+      "Bash(echo \"Exit: $?\")",
+      "Bash(./zig-out/bin/nullhub.exe serve *)",
+      "Bash(curl -s -m 5 http://127.0.0.1:19801/api/health)",
+      "Bash(taskkill //F //IM nullhub.exe)",
+      "Bash(curl -s -m 5 -w \"\\\\nHTTP %{http_code}\\\\n\" http://127.0.0.1:19801/api/health)",
+      "Bash(curl -s -m 5 -w \"\\\\nHTTP %{http_code}\\\\n\" http://127.0.0.1:19801/api/status)",
+      "Bash(curl -s -m 5 -w \"\\\\nHTTP %{http_code}\\\\n\" http://127.0.0.1:19801/api/components)",
+      "Bash(curl -s -m 5 -w \"\\\\nHTTP %{http_code}\\\\n\" http://127.0.0.1:19801/api/meta/routes)"
+    ]
+  }
+}

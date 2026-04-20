@@ -91,9 +91,10 @@ pub const Stream = struct {
                 }
             }
         }
-        var stream_reader = self.toInner().reader(shared.io(), &[_]u8{});
+        var stream_reader = self.toInner().reader(shared.io(), buffer);
         return stream_reader.interface.readSliceShort(buffer) catch |err| switch (err) {
             error.ReadFailed => return stream_reader.err orelse error.Unexpected,
+            else => |e| return e,
         };
     }
 
@@ -107,22 +108,24 @@ pub const Stream = struct {
                     .INTR => continue,
                     .ALREADY => return error.FastOpenAlreadyInProgress,
                     .CONNREFUSED => return error.ConnectionRefused,
+                    .ISCONN => return error.SocketAlreadyConnected,
+                    .NOTCONN => return error.SocketUnconnected,
                     .CONNRESET => return error.ConnectionResetByPeer,
-                    .NOBUFS, .NOMEM => return error.SystemResources,
-                    .PIPE, .NOTCONN => return error.SocketUnconnected,
-                    .AFNOSUPPORT => return error.AddressFamilyUnsupported,
-                    .HOSTUNREACH => return error.HostUnreachable,
-                    .NETUNREACH => return error.NetworkUnreachable,
+                    .DESTADDRREQ => return error.NoDestinationAddress,
+                    .PIPE => return error.BrokenPipe,
+                    .ACCES => return error.AccessDenied,
+                    .NOMEM => return error.SystemResources,
+                    .TIMEDOUT => return error.Timeout,
                     .NETDOWN => return error.NetworkDown,
                     else => return error.Unexpected,
                 }
             }
         }
         var stream_writer = self.toInner().writer(shared.io(), &[_]u8{});
-        stream_writer.interface.writeAll(bytes) catch |err| switch (err) {
+        return stream_writer.interface.write(bytes) catch |err| switch (err) {
             error.WriteFailed => return stream_writer.err orelse error.Unexpected,
+            else => |e| return e,
         };
-        return bytes.len;
     }
 
     pub fn writeAll(self: Stream, bytes: []const u8) WriteError!void {
@@ -136,6 +139,7 @@ pub const Stream = struct {
         var stream_writer = self.toInner().writer(shared.io(), &[_]u8{});
         stream_writer.interface.writeAll(bytes) catch |err| switch (err) {
             error.WriteFailed => return stream_writer.err orelse error.Unexpected,
+            else => |e| return e,
         };
     }
 

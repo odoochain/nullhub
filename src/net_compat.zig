@@ -27,12 +27,11 @@ const ws2_32 = struct {
     extern "ws2_32" fn WSAGetLastError() callconv(std.builtin.CallingConvention.winapi) i32;
 };
 
-/// Windows-safe socket read. Zig 0.15.2's std.net.Stream.read() uses
-/// NtReadFile/ReadFile on Windows, which fails on sockets with
-/// GetLastError(87) "The parameter is incorrect".
-///
-/// This wrapper uses ws2_32.recv on Windows and falls back to the
-/// standard stream.read() on other platforms.
+/// Windows-safe socket read. Zig's std.net.Stream.read() uses NtReadFile/
+/// ReadFile on Windows, which fails on sockets — a peer close surfaces as
+/// error.Unexpected NTSTATUS=0xc000013b (LOCAL_DISCONNECT) with a stderr
+/// stack dump. This wrapper uses ws2_32.recv on Windows and falls back to
+/// stream.read() on other platforms.
 pub fn streamRead(stream: std_compat.net.Stream, buffer: []u8) !usize {
     if (comptime builtin.os.tag == .windows) {
         return windowsSocketRecv(stream.handle, buffer);
@@ -40,8 +39,8 @@ pub fn streamRead(stream: std_compat.net.Stream, buffer: []u8) !usize {
     return stream.read(buffer);
 }
 
-/// Windows-safe socket write. Same issue as read — uses ws2_32.send
-/// instead of WriteFile/NtWriteFile on Windows.
+/// Windows-safe socket write. Same rationale as `streamRead`: uses
+/// ws2_32.send on Windows instead of WriteFile/NtWriteFile.
 pub fn streamWrite(stream: std_compat.net.Stream, data: []const u8) !usize {
     if (comptime builtin.os.tag == .windows) {
         return windowsSocketSend(stream.handle, data);
@@ -49,7 +48,6 @@ pub fn streamWrite(stream: std_compat.net.Stream, data: []const u8) !usize {
     return stream.write(data);
 }
 
-/// Write all data to a Windows socket.
 pub fn streamWriteAll(stream: std_compat.net.Stream, data: []const u8) !void {
     if (comptime builtin.os.tag == .windows) {
         var offset: usize = 0;

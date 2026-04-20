@@ -8,6 +8,7 @@ const registry = @import("../installer/registry.zig");
 const downloader = @import("../installer/downloader.zig");
 const launch_args_mod = @import("../core/launch_args.zig");
 const platform = @import("../core/platform.zig");
+const query = @import("query.zig");
 const helpers = @import("helpers.zig");
 
 const ApiResponse = helpers.ApiResponse;
@@ -26,10 +27,11 @@ pub const ParsedUpdatePath = struct {
 /// Parse `/api/instances/{component}/{name}/update` from a request target.
 /// Returns `null` if the path does not match.
 pub fn parseUpdatePath(target: []const u8) ?ParsedUpdatePath {
+    const clean = query.stripTarget(target);
     const prefix = "/api/instances/";
-    if (!std.mem.startsWith(u8, target, prefix)) return null;
+    if (!std.mem.startsWith(u8, clean, prefix)) return null;
 
-    const rest = target[prefix.len..];
+    const rest = clean[prefix.len..];
     if (rest.len == 0) return null;
 
     var it = std.mem.splitScalar(u8, rest, '/');

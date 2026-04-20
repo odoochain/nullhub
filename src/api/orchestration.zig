@@ -1,5 +1,6 @@
 const std = @import("std");
 const std_compat = @import("compat");
+const query = @import("query.zig");
 const Allocator = std.mem.Allocator;
 
 const Response = struct {
@@ -38,11 +39,13 @@ const Backend = enum {
 };
 
 pub fn isProxyPath(target: []const u8) bool {
-    return std.mem.eql(u8, target, prefix) or std.mem.startsWith(u8, target, prefix ++ "/");
+    const clean = query.stripTarget(target);
+    return std.mem.eql(u8, clean, prefix) or std.mem.startsWith(u8, clean, prefix ++ "/");
 }
 
 fn isStorePath(target: []const u8) bool {
-    return std.mem.eql(u8, target, store_prefix) or std.mem.startsWith(u8, target, store_prefix ++ "/");
+    const clean = query.stripTarget(target);
+    return std.mem.eql(u8, clean, store_prefix) or std.mem.startsWith(u8, clean, store_prefix ++ "/");
 }
 
 const ProxyTarget = struct {
@@ -90,7 +93,8 @@ pub fn handle(allocator: Allocator, method: []const u8, target: []const u8, body
     const resolved = resolveProxyTarget(target, cfg) orelse
         return .{ .status = "503 Service Unavailable", .content_type = "application/json", .body = backend.notConfiguredBody() };
 
-    const proxied_path = target[prefix.len..];
+    const clean_target = query.stripTarget(target);
+    const proxied_path = clean_target[prefix.len..];
     const path = if (proxied_path.len == 0) "/" else proxied_path;
 
     const url = std.fmt.allocPrint(allocator, "{s}{s}", .{ resolved.base_url, path }) catch

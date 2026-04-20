@@ -35,7 +35,7 @@ pub const ProviderProbeResult = struct {
 /// Returns null if the path doesn't match the expected prefix or is empty.
 pub fn extractComponentName(target: []const u8) ?[]const u8 {
     const prefix = "/api/wizard/";
-    const path = stripQuery(target);
+    const path = query.stripTarget(target);
     if (!std.mem.startsWith(u8, path, prefix)) return null;
     const rest = path[prefix.len..];
     if (rest.len == 0) return null;
@@ -85,22 +85,22 @@ pub fn isWizardPath(target: []const u8) bool {
 
 /// Check if this is a models request path.
 pub fn isModelsPath(target: []const u8) bool {
-    return std.mem.endsWith(u8, stripQuery(target), "/models");
+    return std.mem.endsWith(u8, query.stripTarget(target), "/models");
 }
 
 /// Check if this is a versions request path.
 pub fn isVersionsPath(target: []const u8) bool {
-    return std.mem.endsWith(u8, stripQuery(target), "/versions");
+    return std.mem.endsWith(u8, query.stripTarget(target), "/versions");
 }
 
 /// Check if this is a validate-providers request path.
 pub fn isValidateProvidersPath(target: []const u8) bool {
-    return std.mem.endsWith(u8, stripQuery(target), "/validate-providers");
+    return std.mem.endsWith(u8, query.stripTarget(target), "/validate-providers");
 }
 
 /// Check if this is a validate-channels request path.
 pub fn isValidateChannelsPath(target: []const u8) bool {
-    return std.mem.endsWith(u8, stripQuery(target), "/validate-channels");
+    return std.mem.endsWith(u8, query.stripTarget(target), "/validate-channels");
 }
 
 fn stripVersionPrefix(tag: []const u8) []const u8 {
@@ -406,11 +406,6 @@ fn validateWizardBodyForInstall(
     if (pipeline_id) return null;
 
     return allocator.dupe(u8, "{\"error\":\"tracker_pipeline_id is required when tracker mode is enabled\"}") catch null;
-}
-
-fn stripQuery(target: []const u8) []const u8 {
-    const qmark = std.mem.indexOfScalar(u8, target, '?') orelse return target;
-    return target[0..qmark];
 }
 
 /// Find a previously downloaded binary for the component under {root}/bin/.

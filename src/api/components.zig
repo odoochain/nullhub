@@ -3,6 +3,7 @@ const std_compat = @import("compat");
 const registry = @import("../installer/registry.zig");
 const paths_mod = @import("../core/paths.zig");
 const state_mod = @import("../core/state.zig");
+const query = @import("query.zig");
 
 // ─── Display name derivation ─────────────────────────────────────────────────
 
@@ -130,31 +131,32 @@ pub fn handleRefresh(allocator: std.mem.Allocator) ![]const u8 {
 
 // ─── Route extraction helper ─────────────────────────────────────────────────
 
-/// Extract a component name from a path like "/api/components/{name}/manifest".
-/// Returns null if the path doesn't match the expected pattern.
-pub fn extractComponentName(target: []const u8) ?[]const u8 {
+/// Check if a target path matches `/api/components/{name}/manifest`.
+pub fn isManifestPath(target: []const u8) bool {
+    const clean = query.stripTarget(target);
     const prefix = "/api/components/";
-    if (!std.mem.startsWith(u8, target, prefix)) return null;
-    const rest = target[prefix.len..];
-    if (rest.len == 0) return null;
+    const suffix = "/manifest";
 
-    // Find the end of the component name (next '/' or end of string)
-    if (std.mem.indexOfScalar(u8, rest, '/')) |slash_pos| {
-        if (slash_pos == 0) return null;
-        return rest[0..slash_pos];
-    }
-    return rest;
+    if (!std.mem.startsWith(u8, clean, prefix)) return false;
+    if (!std.mem.endsWith(u8, clean, suffix)) return false;
+
+    const rest = clean[prefix.len .. clean.len - suffix.len];
+    return rest.len > 0 and std.mem.indexOfScalar(u8, rest, '/') == null;
 }
 
-/// Check if a target path matches "/api/components/{name}/manifest".
-pub fn isManifestPath(target: []const u8) bool {
+/// Extract the component name from a manifest API path.
+pub fn extractComponentName(target: []const u8) ?[]const u8 {
+    const clean = query.stripTarget(target);
     const prefix = "/api/components/";
-    if (!std.mem.startsWith(u8, target, prefix)) return false;
-    const rest = target[prefix.len..];
-    if (std.mem.indexOfScalar(u8, rest, '/')) |slash_pos| {
-        return std.mem.eql(u8, rest[slash_pos..], "/manifest");
-    }
-    return false;
+    const suffix = "/manifest";
+
+    if (!std.mem.startsWith(u8, clean, prefix)) return null;
+    if (!std.mem.endsWith(u8, clean, suffix)) return null;
+
+    const rest = clean[prefix.len .. clean.len - suffix.len];
+    if (rest.len == 0) return null;
+    if (std.mem.indexOfScalar(u8, rest, '/') != null) return null;
+    return rest;
 }
 
 // ─── Tests ───────────────────────────────────────────────────────────────────
