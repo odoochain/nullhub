@@ -1,5 +1,9 @@
 .zig-cache/
+.zig-cache-local/
 zig-out/
 .worktrees/
 .generated_ui_assets.zig
 src/.generated_ui_assets.zig
+test_*.zig
+test_*.exe
+test_*.pdb
